@@ -4,15 +4,17 @@ A film camera for Android. Pick a film stock, and the viewfinder becomes that fi
 
 ## Film stocks
 
-| Stock | ISO | Character |
-|---|---|---|
-| Golden | 200 | Warm, soft, fine grain |
-| Pacific | 160 | Pastel, cool, airy |
-| Noir | 400 | Black and white, punchy |
-| Cine | 800 | Tungsten, red halation |
-| Chroma | 50 | Slide film, vivid, crisp |
-| Instant | 600 | Faded and dreamy |
-| Throwaway | 400 | Disposable: green cast, leaks, grit |
+Each film comes loaded in its own camera. Switching film changes the screen's material, the viewfinder's shape and markings, and the shutter.
+
+| Stock | ISO | Character | Camera |
+|---|---|---|---|
+| Golden | 200 | Warm, soft, fine grain | Sunny 35 point-and-shoot |
+| Pacific | 160 | Pastel, cool, airy | Tide Mini pocket camera |
+| Noir | 400 | Black and white, punchy | Range M rangefinder (leather) |
+| Cine | 800 | Tungsten, red halation | Super 8 cine camera (brushed metal) |
+| Chroma | 50 | Slide film, vivid, crisp | Chroma SLR (leather) |
+| Instant | 600 | Faded and dreamy | Instant 600: square prints in a white border |
+| Throwaway | 400 | Disposable: green cast, leaks, grit | Snap & Go single-use, tiny finder |
 
 ## Shooting
 
@@ -21,6 +23,12 @@ A film camera for Android. Pick a film stock, and the viewfinder becomes that fi
 - Press the shutter, or either volume key.
 - **DATE** burns the orange seven-segment date into the corner.
 - The thumbnail develops like an instant print. Tap it to open the photo.
+- **Tune** (sliders icon): strength, grain, fade and warmth for the loaded film, saved per film.
+- **Darkroom** (photo icon): develop any photo from your gallery on any film. Hold the picture to compare it with the original. The date stamp uses the day the photo was taken.
+
+## Install on your phone
+
+Open https://github.com/EvanDongChen/Grainy/raw/feature/retro-camera/apk/Grainy.apk on the phone and install it.
 
 ## Build and install
 
