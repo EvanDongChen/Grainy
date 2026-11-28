@@ -25,7 +25,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import android.net.Uri
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import app.grainy.film.Tunings
 import app.grainy.ui.CameraScreen
+import app.grainy.ui.DarkroomScreen
 import app.grainy.ui.PermissionScreen
 import app.grainy.ui.theme.GrainyTheme
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -69,13 +74,34 @@ private fun GrainyApp(shutter: SharedFlow<Unit>) {
     // The user may grant access from system settings and come back.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { hasCamera = granted() }
 
+    val prefs = remember { Prefs(context) }
+    val tunings = remember { Tunings(prefs) }
+    var importing by remember { mutableStateOf<Uri?>(null) }
+
     AnimatedContent(
         targetState = hasCamera,
         transitionSpec = { fadeIn(tween(600)) togetherWith fadeOut(tween(300)) },
         label = "root",
     ) { ready ->
         if (ready) {
-            CameraScreen(shutter)
+            // The darkroom rises over the camera like a print tray; the camera is released meanwhile.
+            AnimatedContent(
+                targetState = importing,
+                transitionSpec = {
+                    if (targetState != null) {
+                        (slideInVertically(tween(420)) { it / 8 } + fadeIn(tween(320))) togetherWith fadeOut(tween(250))
+                    } else {
+                        fadeIn(tween(320)) togetherWith (slideOutVertically(tween(320)) { it / 8 } + fadeOut(tween(250)))
+                    }
+                },
+                label = "screen",
+            ) { uri ->
+                if (uri == null) {
+                    CameraScreen(shutter, prefs, tunings, onImport = { importing = it })
+                } else {
+                    DarkroomScreen(uri, prefs, tunings, onClose = { importing = null })
+                }
+            }
         } else {
             PermissionScreen(
                 deniedBefore = asked,
