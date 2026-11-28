@@ -13,10 +13,20 @@ import android.media.ImageReader
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import android.graphics.Color as AndroidColor
+import android.graphics.ImageDecoder
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import androidx.compose.ui.graphics.toArgb
+import androidx.exifinterface.media.ExifInterface
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Develops a captured frame on the GPU with the same shader the viewfinder uses. */
@@ -25,8 +35,9 @@ object FilmProcessor {
     /** Film doesn't need 50 MP; a ~12 MP negative keeps the grain honest and the GPU happy. */
     private const val MAX_EDGE = 4000
 
-    fun develop(source: Bitmap, look: FilmLook, seed: Float, dateStamp: String?): Bitmap {
-        val src = source.scaledToMax(MAX_EDGE)
+    fun develop(source: Bitmap, look: FilmLook, seed: Float, dateStamp: String?, camera: CameraBody): Bitmap {
+        var src = source.scaledToMax(MAX_EDGE)
+        if (camera.square) src = src.centreSquare()
         val w = src.width
         val h = src.height
 
@@ -66,7 +77,62 @@ object FilmProcessor {
             val height = h * 0.032f
             DateStamp.draw(Canvas(developed), dateStamp, right = w * 0.94f, bottom = h * 0.955f, height = height)
         }
-        return developed
+        return if (camera.instant) developed.inInstantFrame() else developed
+    }
+
+    /** Decodes a gallery photo upright (EXIF applied) and no bigger than [maxEdge]. */
+    fun decode(context: Context, uri: Uri, maxEdge: Int): Bitmap {
+        val source = ImageDecoder.createSource(context.contentResolver, uri)
+        return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val edge = max(info.size.width, info.size.height)
+            if (edge > maxEdge) {
+                val s = maxEdge.toFloat() / edge
+                decoder.setTargetSize((info.size.width * s).roundToInt(), (info.size.height * s).roundToInt())
+            }
+        }
+    }
+
+    /** The day a photo was taken, from its EXIF, so imports get their real date stamped. */
+    fun takenOn(context: Context, uri: Uri): LocalDate? = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            ExifInterface(stream).getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+                ?.takeIf { it.length >= 10 }
+                ?.let { LocalDate.parse(it.substring(0, 10), DateTimeFormatter.ofPattern("yyyy:MM:dd")) }
+        }
+    }.getOrNull()
+
+    private fun Bitmap.centreSquare(): Bitmap {
+        val side = min(width, height)
+        if (width == height) return this
+        return Bitmap.createBitmap(this, (width - side) / 2, (height - side) / 2, side, side)
+    }
+
+    /** Mounts the photo in a white instant-film border with the wide bottom edge. */
+    private fun Bitmap.inInstantFrame(): Bitmap {
+        val side = (width * InstantFrame.SIDE).roundToInt()
+        val top = (width * InstantFrame.TOP).roundToInt()
+        val bottom = (width * InstantFrame.BOTTOM).roundToInt()
+        val out = Bitmap.createBitmap(width + side * 2, height + top + bottom, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paper = InstantFrame.Paper.toArgb()
+        canvas.drawPaint(Paint().apply {
+            shader = LinearGradient(
+                0f, 0f, 0f, out.height.toFloat(),
+                paper, AndroidColor.rgb(232, 227, 216), Shader.TileMode.CLAMP,
+            )
+        })
+        canvas.drawBitmap(this, side.toFloat(), top.toFloat(), null)
+        // The faint lip where the image sits under the paper.
+        canvas.drawRect(
+            side.toFloat(), top.toFloat(), (side + width).toFloat(), (top + height).toFloat(),
+            Paint().apply {
+                style = Paint.Style.STROKE
+                strokeWidth = width * 0.002f
+                color = AndroidColor.argb(50, 0, 0, 0)
+            },
+        )
+        return out
     }
 
     fun save(context: Context, bitmap: Bitmap): Uri {

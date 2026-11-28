@@ -1,6 +1,7 @@
 package app.grainy.film
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 /** An RGB triple in 0..1. 0.5 grey is "neutral" when used as a split-tone colour. */
 data class Rgb(val r: Float, val g: Float, val b: Float) {
@@ -64,6 +65,8 @@ data class FilmStock(
     /** Canister body colour and the colour of its printed band. */
     val body: Color,
     val band: Color,
+    /** The camera this film is loaded in. */
+    val camera: CameraBody,
     val look: FilmLook,
 )
 
@@ -71,6 +74,11 @@ val FilmStocks = listOf(
     FilmStock(
         id = "golden", name = "Golden", iso = 200, notes = "WARM · SOFT · FINE GRAIN",
         body = Color(0xFFE8A33D), band = Color(0xFF2B1D12),
+        camera = CameraBody(
+            model = "SUNNY 35", kind = "AUTOFOCUS COMPACT", material = Material.Plastic,
+            color = Color(0xFF231B15), accent = Color(0xFFE8A33D), finder = Finder.PointShoot,
+            shutter = Color(0xFFF2EADB), shutterRing = Color(0xFFF2EADB),
+        ),
         look = FilmLook(
             exposure = 0.05f, contrast = 0.35f, saturation = 1.05f, fade = 0.22f,
             warmth = 0.45f, tint = 0.05f,
@@ -82,6 +90,11 @@ val FilmStocks = listOf(
     FilmStock(
         id = "pacific", name = "Pacific", iso = 160, notes = "PASTEL · COOL · AIRY",
         body = Color(0xFF7FB3AE), band = Color(0xFF12302E),
+        camera = CameraBody(
+            model = "TIDE MINI", kind = "POCKET CAMERA", material = Material.Plastic,
+            color = Color(0xFF16221F), accent = Color(0xFF8CC3BD), finder = Finder.Compact,
+            corner = 44.dp, shutter = Color(0xFFDCEDEA), shutterRing = Color(0xFF8CC3BD),
+        ),
         look = FilmLook(
             exposure = 0.12f, contrast = 0.2f, saturation = 0.85f, fade = 0.35f,
             warmth = -0.1f, tint = -0.05f,
@@ -93,6 +106,11 @@ val FilmStocks = listOf(
     FilmStock(
         id = "noir", name = "Noir", iso = 400, notes = "BLACK & WHITE · PUNCHY",
         body = Color(0xFFE9E4DA), band = Color(0xFF111111),
+        camera = CameraBody(
+            model = "RANGE M", kind = "RANGEFINDER", material = Material.Leather,
+            color = Color(0xFF151515), accent = Color(0xFFE9E4DA), finder = Finder.Rangefinder,
+            corner = 8.dp, bezel = 3.dp, shutter = Color(0xFFD4D4D2), shutterRing = Color(0xFFE9E4DA),
+        ),
         look = FilmLook(
             mono = 1f, contrast = 0.75f, fade = 0.08f,
             shadowTint = Rgb(0.48f, 0.5f, 0.53f), highlightTint = Rgb(0.53f, 0.51f, 0.48f), split = 0.3f,
@@ -102,6 +120,11 @@ val FilmStocks = listOf(
     FilmStock(
         id = "cine", name = "Cine", iso = 800, notes = "TUNGSTEN · HALATION",
         body = Color(0xFFC8463C), band = Color(0xFF1A0E0C),
+        camera = CameraBody(
+            model = "SUPER 8", kind = "CINE · 24 FPS", material = Material.Metal,
+            color = Color(0xFF1E1D20), accent = Color(0xFFE0574B), finder = Finder.Cine,
+            corner = 14.dp, bezel = 2.dp, shutter = Color(0xFFD8453A), shutterRing = Color(0xFFE0574B),
+        ),
         look = FilmLook(
             contrast = 0.45f, saturation = 0.95f, fade = 0.15f,
             warmth = -0.55f, tint = 0.05f,
@@ -113,6 +136,11 @@ val FilmStocks = listOf(
     FilmStock(
         id = "chroma", name = "Chroma", iso = 50, notes = "SLIDE · VIVID · CRISP",
         body = Color(0xFF3A5BD9), band = Color(0xFFF5D547),
+        camera = CameraBody(
+            model = "CHROMA SLR", kind = "SINGLE LENS REFLEX", material = Material.Leather,
+            color = Color(0xFF111319), accent = Color(0xFF8EA4FF), finder = Finder.Slr,
+            corner = 12.dp, bezel = 3.dp, shutter = Color(0xFF1C1C21), shutterRing = Color(0xFFD9D9DE),
+        ),
         look = FilmLook(
             exposure = -0.1f, contrast = 0.6f, saturation = 1.4f,
             warmth = 0.1f, tint = 0.08f,
@@ -123,6 +151,12 @@ val FilmStocks = listOf(
     FilmStock(
         id = "instant", name = "Instant", iso = 600, notes = "FADED · DREAMY",
         body = Color(0xFFF2E6CC), band = Color(0xFFE2574C),
+        camera = CameraBody(
+            model = "INSTANT 600", kind = "SQUARE PRINTS", material = Material.Plastic,
+            color = Color(0xFF1D1C1B), accent = Color(0xFFE2574C), finder = Finder.Instant,
+            aspect = 1f, corner = 18.dp, shutter = Color(0xFFE2574C), shutterRing = Color(0xFFF2E6CC),
+            instant = true,
+        ),
         look = FilmLook(
             exposure = 0.15f, contrast = 0.15f, saturation = 0.75f, fade = 0.45f,
             warmth = 0.2f, tint = -0.15f,
@@ -134,6 +168,12 @@ val FilmStocks = listOf(
     FilmStock(
         id = "throwaway", name = "Throwaway", iso = 400, notes = "FLASH · LEAKS · GRIT",
         body = Color(0xFF3E9B5F), band = Color(0xFFF4D23C),
+        camera = CameraBody(
+            model = "SNAP & GO", kind = "SINGLE USE", material = Material.Plastic,
+            color = Color(0xFF173420), accent = Color(0xFFF4D23C), finder = Finder.Disposable,
+            finderScale = 0.74f, corner = 18.dp, bezel = 10.dp,
+            shutter = Color(0xFFF4D23C), shutterRing = Color(0xFFF4D23C),
+        ),
         look = FilmLook(
             exposure = 0.1f, contrast = 0.5f, saturation = 1.15f, fade = 0.12f,
             warmth = 0.15f, tint = -0.35f,
