@@ -77,6 +77,7 @@ import app.grainy.film.DateStamp
 import app.grainy.film.FilmProcessor
 import app.grainy.film.FilmShader
 import app.grainy.film.FilmStocks
+import app.grainy.film.stockIndexOf
 import app.grainy.film.InstantFrame
 import app.grainy.film.Tunings
 import app.grainy.ui.components.DateChip
@@ -115,7 +116,7 @@ fun DarkroomScreen(uri: Uri, prefs: Prefs, tunings: Tunings, onClose: () -> Unit
     val shader = remember { FilmShader() }
     val clock = rememberFilmClock()
 
-    var stockIndex by remember { mutableIntStateOf(prefs.stock.coerceIn(0, FilmStocks.lastIndex)) }
+    var stockIndex by remember { mutableIntStateOf(stockIndexOf(prefs.stock)) }
     var tuningOpen by remember { mutableStateOf(false) }
     var dateOn by remember { mutableStateOf(prefs.dateStamp) }
     var state by remember { mutableStateOf(Develop.Idle) }
@@ -276,7 +277,7 @@ fun DarkroomScreen(uri: Uri, prefs: Prefs, tunings: Tunings, onClose: () -> Unit
                     (fadeIn(tween(240, 80)) + slideInVertically(tween(320)) { it / 6 }) togetherWith
                         (fadeOut(tween(160)) + slideOutVertically(tween(240)) { it / 6 })
                 },
-                modifier = Modifier.fillMaxWidth().height(156.dp),
+                modifier = Modifier.fillMaxWidth().height(180.dp),
                 contentAlignment = Alignment.Center,
                 label = "deck",
             ) { open ->

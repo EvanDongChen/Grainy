@@ -80,6 +80,24 @@ object FilmProcessor {
         return if (camera.instant) developed.inInstantFrame() else developed
     }
 
+    /**
+     * Two frames on one piece of film. Light adds up on a negative, so the
+     * second frame is screened over the first rather than averaged.
+     */
+    fun doubleExpose(first: Bitmap, second: Bitmap): Bitmap {
+        val out = first.copy(Bitmap.Config.ARGB_8888, true)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { blendMode = android.graphics.BlendMode.SCREEN }
+        val src = android.graphics.Rect(0, 0, second.width, second.height)
+        // Fill the first frame with the second, cropping like the viewfinder does.
+        val s = max(out.width.toFloat() / second.width, out.height.toFloat() / second.height)
+        val w = second.width * s
+        val h = second.height * s
+        val dst = android.graphics.RectF((out.width - w) / 2f, (out.height - h) / 2f, (out.width + w) / 2f, (out.height + h) / 2f)
+        canvas.drawBitmap(second, src, dst, paint)
+        return out
+    }
+
     /** Decodes a gallery photo upright (EXIF applied) and no bigger than [maxEdge]. */
     fun decode(context: Context, uri: Uri, maxEdge: Int): Bitmap {
         val source = ImageDecoder.createSource(context.contentResolver, uri)

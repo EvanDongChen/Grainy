@@ -1,7 +1,17 @@
 package app.grainy.ui.components
 
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -81,6 +91,10 @@ fun Viewfinder(
     rotation: Float,
     corner: Dp,
     modifier: Modifier = Modifier,
+    ghost: ImageBitmap? = null,
+    countdown: Int? = null,
+    hint: String? = null,
+    onDismissHint: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val shader = remember { FilmShader() }
@@ -146,6 +160,23 @@ fun Viewfinder(
             .border(1.dp, Hairline, shape),
     ) {
         AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+
+        // Double exposure: the first frame hangs over the live view, on the same film.
+        val ghostShader = remember { FilmShader() }
+        AnimatedVisibility(ghost != null, enter = fadeIn(tween(500)), exit = fadeOut(tween(300))) {
+            var kept by remember { mutableStateOf(ghost) }
+            if (ghost != null) kept = ghost
+            kept?.let { frame ->
+                Image(
+                    frame, null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        alpha = 0.5f
+                        renderEffect = ghostShader.effect(look(), size.width, size.height, 0f, 3.3f).asComposeRenderEffect()
+                    },
+                )
+            }
+        }
         FinderOverlay(stock.camera, Modifier.fillMaxSize())
 
         // Gestures + overlay drawing.
@@ -212,6 +243,58 @@ fun Viewfinder(
                     rotationZ = rotation
                 },
         )
+
+        // Self-timer: each second drops in big, then settles.
+        AnimatedContent(
+            targetState = countdown,
+            transitionSpec = {
+                (fadeIn(tween(160)) + scaleIn(tween(420, easing = FastOutSlowInEasing), initialScale = 1.6f)) togetherWith
+                    (fadeOut(tween(200)) + scaleOut(tween(260), targetScale = 0.7f))
+            },
+            modifier = Modifier.align(Alignment.Center).graphicsLayer { rotationZ = rotation },
+            label = "countdown",
+        ) { n ->
+            if (n != null) {
+                Text(
+                    n.toString(),
+                    fontFamily = Serif, fontStyle = FontStyle.Italic, fontSize = 120.sp, color = Cream,
+                    style = androidx.compose.ui.text.TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 6f), 30f)),
+                )
+            }
+        }
+
+        // A short caption explaining the drive mode, or what the double exposure is waiting for.
+        AnimatedContent(
+            targetState = hint,
+            transitionSpec = {
+                (fadeIn(tween(260)) + slideInVertically(tween(320)) { -it / 2 }) togetherWith
+                    (fadeOut(tween(200)) + slideOutVertically(tween(240)) { -it / 2 })
+            },
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 48.dp),
+            label = "hint",
+        ) { text ->
+            if (text != null) {
+                Row(
+                    Modifier
+                        .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(50))
+                        .border(1.dp, Hairline, RoundedCornerShape(50))
+                        .then(
+                            if (onDismissHint != null) {
+                                Modifier.clickable(remember { MutableInteractionSource() }, indication = null) { onDismissHint() }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(text, style = Label.copy(fontSize = 9.sp, color = Cream.copy(alpha = 0.9f)))
+                    if (onDismissHint != null) {
+                        Text("   ✕", style = Label.copy(fontSize = 10.sp, color = Amber))
+                    }
+                }
+            }
+        }
 
         ZoomPresets(
             camera = camera,

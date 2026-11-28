@@ -2,7 +2,9 @@ package app.grainy.ui
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.media.AudioManager
 import android.media.MediaActionSound
+import android.media.ToneGenerator
 import android.net.Uri
 import android.util.Log
 import android.util.Size
@@ -19,6 +21,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -65,6 +68,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
@@ -78,7 +82,11 @@ import app.grainy.camera.GrainyCamera
 import app.grainy.film.DateStamp
 import app.grainy.film.FilmLook
 import app.grainy.film.FilmProcessor
+import app.grainy.film.FilmStock
 import app.grainy.film.FilmStocks
+import app.grainy.film.stockIndexOf
+import app.grainy.camera.Drive
+import app.grainy.ui.components.DriveSelector
 import app.grainy.film.Tunings
 import app.grainy.film.lerp
 import app.grainy.film.scaledToMax
@@ -97,6 +105,8 @@ import app.grainy.ui.components.Viewfinder
 import app.grainy.ui.theme.Mono
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
@@ -106,7 +116,13 @@ import kotlinx.coroutines.withContext
 private class LookHolder(var value: FilmLook)
 
 /** Height of the area under the finder that holds either the film shelf or the tuning dials. */
-private val DeckHeight = 156.dp
+private val DeckHeight = 180.dp
+
+/** A burst stops itself after this many frames. */
+private const val BURST_LIMIT = 20
+
+/** A frame waiting in the darkroom queue. */
+private class Exposure(val raw: Bitmap, val stock: FilmStock, val look: FilmLook, val date: String?)
 
 @Composable
 fun CameraScreen(shutterEvents: SharedFlow<Unit>, prefs: Prefs, tunings: Tunings, onImport: (Uri) -> Unit) {
@@ -123,19 +139,32 @@ fun CameraScreen(shutterEvents: SharedFlow<Unit>, prefs: Prefs, tunings: Tunings
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
     }
+    val beeper = remember { runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 45) }.getOrNull() }
     DisposableEffect(Unit) {
         onDispose {
             camera.release()
             sound.release()
+            beeper?.release()
         }
     }
 
-    var stockIndex by remember { mutableIntStateOf(prefs.stock.coerceIn(0, FilmStocks.lastIndex)) }
+    var stockIndex by remember { mutableIntStateOf(stockIndexOf(prefs.stock)) }
     var flash by remember { mutableStateOf(prefs.flash) }
     var dateOn by remember { mutableStateOf(prefs.dateStamp) }
     var frames by remember { mutableIntStateOf(prefs.frames) }
     var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
-    var busy by remember { mutableStateOf(false) }
+    var capturing by remember { mutableStateOf(false) }
+    var developing by remember { mutableIntStateOf(0) }
+    var drive by remember { mutableStateOf(prefs.drive) }
+    var timerSeconds by remember { mutableIntStateOf(prefs.timer) }
+    var countdown by remember { mutableStateOf<Int?>(null) }
+    val timerRing = remember { Animatable(0f) }
+    var timerJob by remember { mutableStateOf<Job?>(null) }
+    var burstHeld by remember { mutableStateOf(false) }
+    var burstCount by remember { mutableIntStateOf(0) }
+    var firstExposure by remember { mutableStateOf<Bitmap?>(null) }
+    var ghost by remember { mutableStateOf<ImageBitmap?>(null) }
+    var hint by remember { mutableStateOf<String?>(null) }
     var tuningOpen by remember { mutableStateOf(false) }
     var shot by remember { mutableStateOf<Shot?>(null) }
     val stock = FilmStocks[stockIndex]
@@ -148,7 +177,7 @@ fun CameraScreen(shutterEvents: SharedFlow<Unit>, prefs: Prefs, tunings: Tunings
     var fromLook by remember { mutableStateOf(target) }
     LaunchedEffect(stockIndex) {
         fromLook = shown.value
-        prefs.stock = stockIndex
+        prefs.stock = FilmStocks[stockIndex].id
         grade.snapTo(0f)
         grade.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
     }
@@ -215,39 +244,175 @@ fun CameraScreen(shutterEvents: SharedFlow<Unit>, prefs: Prefs, tunings: Tunings
         if (uri != null) onImport(uri)
     }
 
+    // Every frame goes through one darkroom queue, so a burst never develops
+    // more than a few frames at once. The queue being full slows the burst down.
+    val darkroom = remember { Channel<Exposure>(capacity = 2) }
+    LaunchedEffect(darkroom) {
+        for (e in darkroom) {
+            try {
+                val developed = withContext(Dispatchers.Default) {
+                    FilmProcessor.develop(e.raw, e.look, seed = Random.nextFloat() * 100f, dateStamp = e.date, camera = e.stock.camera)
+                }
+                val uri = withContext(Dispatchers.IO) { FilmProcessor.save(context, developed) }
+                val thumb = withContext(Dispatchers.Default) {
+                    developed.scaledToMax(320).copy(Bitmap.Config.ARGB_8888, false)
+                }
+                shot = Shot(uri, thumb.asImageBitmap(), fresh = true)
+            } catch (x: Exception) {
+                Log.e("Grainy", "Developing failed", x)
+                Toast.makeText(context, "Couldn't develop that one, sorry", Toast.LENGTH_SHORT).show()
+            } finally {
+                developing--
+            }
+        }
+    }
+
     val blink = remember { Animatable(0f) }
-    suspend fun capture() {
-        if (busy) return
-        busy = true
+
+    /** Opens the shutter once and returns the raw frame, or null if the camera failed. */
+    suspend fun expose(): Bitmap? {
+        capturing = true
         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         sound.play(MediaActionSound.SHUTTER_CLICK)
         scope.launch {
             blink.animateTo(1f, tween(70))
             blink.animateTo(0f, tween(260))
         }
-        try {
-            val raw = camera.takePicture()
-            val loaded = FilmStocks[stockIndex]
-            val captureLook = tunings.look(loaded)
-            val date = if (dateOn) DateStamp.text() else null
-            val developed = withContext(Dispatchers.Default) {
-                FilmProcessor.develop(raw, captureLook, seed = Random.nextFloat() * 100f, dateStamp = date, camera = loaded.camera)
-            }
-            val uri = withContext(Dispatchers.IO) { FilmProcessor.save(context, developed) }
-            val thumb = developed.scaledToMax(320).copy(Bitmap.Config.ARGB_8888, false)
-            shot = Shot(uri, thumb.asImageBitmap(), fresh = true)
-            frames = frames % 36 + 1
-            prefs.frames = frames
+        return try {
+            camera.takePicture()
         } catch (e: Exception) {
             Log.e("Grainy", "Capture failed", e)
-            Toast.makeText(context, "Couldn't take that one — try again", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Couldn't take that one. Try again", Toast.LENGTH_SHORT).show()
+            null
         } finally {
-            busy = false
+            capturing = false
         }
     }
-    // Volume keys. capture() reads live state, so the closure never goes stale.
+
+    /** Winds on and hands the frame to the darkroom. */
+    suspend fun develop(raw: Bitmap, lookShift: Float = 0f) {
+        val loaded = FilmStocks[stockIndex]
+        val captureLook = tunings.look(loaded).let { it.copy(exposure = it.exposure + lookShift) }
+        frames = frames % 36 + 1
+        prefs.frames = frames
+        developing++
+        darkroom.send(Exposure(raw, loaded, captureLook, if (dateOn) DateStamp.text() else null))
+    }
+
+    suspend fun shootOne() {
+        if (capturing) return
+        expose()?.let { develop(it) }
+    }
+
+    fun clearDouble() {
+        firstExposure = null
+        ghost = null
+    }
+
+    suspend fun shootDouble() {
+        if (capturing) return
+        val raw = expose() ?: return
+        val first = firstExposure
+        if (first == null) {
+            firstExposure = raw
+            ghost = withContext(Dispatchers.Default) { raw.scaledToMax(1080).asImageBitmap() }
+        } else {
+            clearDouble()
+            val merged = withContext(Dispatchers.Default) { FilmProcessor.doubleExpose(first, raw) }
+            // Two exposures on one frame: pull back a little so it doesn't blow out.
+            develop(merged, lookShift = -0.3f)
+        }
+    }
+
+    fun cancelTimer() {
+        timerJob?.cancel()
+        timerJob = null
+    }
+
+    fun startTimer() {
+        if (timerJob?.isActive == true) {
+            // A second press calls the timer off.
+            cancelTimer()
+            view.performHapticFeedback(HapticFeedbackConstants.REJECT)
+            return
+        }
+        timerJob = scope.launch {
+            try {
+                launch {
+                    timerRing.snapTo(1f)
+                    timerRing.animateTo(0f, tween(timerSeconds * 1000, easing = LinearEasing))
+                }
+                for (left in timerSeconds downTo 1) {
+                    countdown = left
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    // Beep each second, then quickly in the last two, like a real self-timer.
+                    if (left <= 2) {
+                        beeper?.startTone(ToneGenerator.TONE_PROP_BEEP, 70)
+                        delay(500)
+                        beeper?.startTone(ToneGenerator.TONE_PROP_BEEP, 70)
+                        delay(500)
+                    } else {
+                        beeper?.startTone(ToneGenerator.TONE_PROP_BEEP, 60)
+                        delay(1000)
+                    }
+                }
+                countdown = null
+                shootOne()
+            } finally {
+                countdown = null
+                timerJob = null
+            }
+        }
+    }
+
+    fun startBurst() {
+        if (burstHeld || capturing) return
+        burstHeld = true
+        scope.launch {
+            burstCount = 0
+            while (burstHeld && burstCount < BURST_LIMIT) {
+                val raw = expose() ?: break
+                burstCount++
+                develop(raw)
+            }
+            burstHeld = false
+            delay(900)
+            burstCount = 0
+        }
+    }
+
+    /** What the shutter (or a volume key) does in the current drive mode. */
+    fun release() {
+        when (drive) {
+            Drive.Single, Drive.Burst -> scope.launch { shootOne() }
+            Drive.Timer -> startTimer()
+            Drive.Double -> scope.launch { shootDouble() }
+        }
+    }
+
+    fun selectDrive(mode: Drive) {
+        cancelTimer()
+        if (mode != Drive.Double) clearDouble()
+        drive = mode
+        prefs.drive = mode
+    }
+
+    // A short caption explains each mode as you pick it.
+    var driveChanged by remember { mutableIntStateOf(0) }
+    LaunchedEffect(driveChanged, timerSeconds) {
+        if (driveChanged == 0) return@LaunchedEffect
+        hint = if (drive == Drive.Timer) "${timerSeconds}-SECOND SELF-TIMER" else drive.hint
+        delay(2200)
+        hint = null
+    }
+    val shownHint = when {
+        ghost != null -> "FRAME THE SECOND EXPOSURE"
+        else -> hint
+    }
+
+    // Volume keys. release() reads live state, so the closure never goes stale.
     LaunchedEffect(shutterEvents) {
-        shutterEvents.collect { capture() }
+        shutterEvents.collect { release() }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -317,6 +482,10 @@ fun CameraScreen(shutterEvents: SharedFlow<Unit>, prefs: Prefs, tunings: Tunings
                         rotation = uiRotation,
                         corner = corner,
                         modifier = Modifier.fillMaxSize(),
+                        ghost = ghost,
+                        countdown = countdown,
+                        hint = shownHint,
+                        onDismissHint = if (ghost != null) ({ clearDouble() }) else null,
                     )
                 }
             }
@@ -347,9 +516,24 @@ fun CameraScreen(shutterEvents: SharedFlow<Unit>, prefs: Prefs, tunings: Tunings
                 }
             }
 
+            DriveSelector(
+                drive = drive,
+                timerSeconds = timerSeconds,
+                accent = accent,
+                onSelect = {
+                    selectDrive(it)
+                    driveChanged++
+                },
+                onTimerSeconds = {
+                    timerSeconds = it
+                    prefs.timer = it
+                },
+                modifier = Modifier.padding(top = 2.dp),
+            )
+
             // Bottom controls.
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 36.dp).padding(top = 6.dp, bottom = 14.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 36.dp).padding(top = 8.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -361,7 +545,22 @@ fun CameraScreen(shutterEvents: SharedFlow<Unit>, prefs: Prefs, tunings: Tunings
                         runCatching { context.startActivity(intent) }
                     }
                 })
-                ShutterButton(busy, disc = body.shutter, ring = body.shutterRing, onClick = { scope.launch { capture() } })
+                ShutterButton(
+                    busy = developing > 0,
+                    disc = body.shutter,
+                    ring = body.shutterRing,
+                    drive = drive,
+                    label = when {
+                        countdown != null -> countdown.toString()
+                        burstCount > 1 -> burstCount.toString()
+                        else -> null
+                    },
+                    timer = if (countdown != null) timerRing.value else null,
+                    exposed = ghost != null,
+                    onClick = { if (drive != Drive.Burst) release() },
+                    onPress = { if (drive == Drive.Burst) startBurst() },
+                    onRelease = { burstHeld = false },
+                )
                 FlipButton(uiRotation, onClick = {
                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {

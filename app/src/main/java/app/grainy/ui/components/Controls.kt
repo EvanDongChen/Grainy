@@ -72,6 +72,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
+import app.grainy.camera.Drive
 import kotlinx.coroutines.launch
 
 /** A photo that's just come out of the camera, or the newest one at launch. */
@@ -92,13 +100,34 @@ private fun rememberPressScale(interaction: MutableInteractionSource, pressed: F
 }
 
 /**
- * The shutter: a cream release inside a thin ring. It sinks under your thumb,
- * and the ring becomes a turning amber arc while the frame develops.
+ * The shutter: a release disc inside a thin ring. It sinks under your thumb,
+ * and the ring becomes a turning amber arc while frames develop. The disc
+ * carries a small mark for the drive mode, and the ring drains while the
+ * self-timer runs.
+ *
+ * [onPress] / [onRelease] fire as the thumb goes down and up (burst uses them);
+ * [onClick] fires on a completed tap.
  */
 @Composable
-fun ShutterButton(busy: Boolean, disc: Color, ring: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val interaction = remember { MutableInteractionSource() }
-    val scale = rememberPressScale(interaction, 0.86f)
+fun ShutterButton(
+    busy: Boolean,
+    disc: Color,
+    ring: Color,
+    drive: Drive,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    timer: Float? = null,
+    exposed: Boolean = false,
+    onPress: () -> Unit = {},
+    onRelease: () -> Unit = {},
+) {
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        if (pressed) 0.86f else 1f,
+        spring(dampingRatio = 0.45f, stiffness = 700f),
+        label = "press",
+    )
     val spin = remember { Animatable(0f) }
     LaunchedEffect(busy) {
         if (busy) {
@@ -107,21 +136,53 @@ fun ShutterButton(busy: Boolean, disc: Color, ring: Color, onClick: () -> Unit, 
         }
     }
     val spinRing by animateFloatAsState(if (busy) 1f else 0f, tween(250), label = "ring")
+    val timerRing by animateFloatAsState(if (timer != null) 1f else 0f, tween(250), label = "timerRing")
     val discColor by animateColorAsState(disc, tween(500), label = "disc")
     val ringColor by animateColorAsState(ring, tween(500), label = "ringColor")
+    // Marks on the disc are dark on a light disc and light on a dark one.
+    val ink = if (discColor.luminance() > 0.45f) Color.Black.copy(alpha = 0.62f) else Color.White.copy(alpha = 0.8f)
+    val latestPress by rememberUpdatedState(onPress)
+    val latestRelease by rememberUpdatedState(onRelease)
+    val latestClick by rememberUpdatedState(onClick)
 
-    Box(modifier.size(84.dp).pressable(interaction, !busy, onClick), contentAlignment = Alignment.Center) {
+    Box(
+        modifier
+            .size(84.dp)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        latestPress()
+                        tryAwaitRelease()
+                        pressed = false
+                        latestRelease()
+                    },
+                    onTap = { latestClick() },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
         Canvas(Modifier.fillMaxSize()) {
             val stroke = 2.5.dp.toPx()
             val r = size.minDimension / 2f - stroke
-            drawCircle(ringColor.copy(alpha = 1f - spinRing * 0.75f), r, style = Stroke(stroke))
+            val arcSize = androidx.compose.ui.geometry.Size(r * 2, r * 2)
+            val dim = maxOf(spinRing * 0.75f, timerRing * 0.8f)
+            drawCircle(ringColor.copy(alpha = 1f - dim), r, style = Stroke(stroke))
             if (spinRing > 0f) {
                 drawArc(
                     Amber.copy(alpha = spinRing),
                     startAngle = spin.value - 90f, sweepAngle = 110f, useCenter = false,
-                    topLeft = Offset(stroke, stroke),
-                    size = androidx.compose.ui.geometry.Size(r * 2, r * 2),
+                    topLeft = Offset(stroke, stroke), size = arcSize,
                     style = Stroke(stroke, cap = StrokeCap.Round),
+                )
+            }
+            if (timer != null) {
+                // What's left of the countdown, draining anticlockwise from the top.
+                drawArc(
+                    TimerRed.copy(alpha = timerRing),
+                    startAngle = -90f, sweepAngle = 360f * timer, useCenter = false,
+                    topLeft = Offset(stroke, stroke), size = arcSize,
+                    style = Stroke(stroke * 1.3f, cap = StrokeCap.Round),
                 )
             }
         }
@@ -135,7 +196,53 @@ fun ShutterButton(busy: Boolean, disc: Color, ring: Color, onClick: () -> Unit, 
                     ),
                     CircleShape,
                 ),
-        )
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedContent(
+                targetState = label ?: drive,
+                transitionSpec = {
+                    (fadeIn(tween(180)) + scaleIn(tween(220), initialScale = 0.7f)) togetherWith
+                        (fadeOut(tween(120)) + scaleOut(tween(160), targetScale = 1.2f))
+                },
+                label = "mark",
+            ) { mark ->
+                when (mark) {
+                    is String -> Text(mark, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = ink)
+                    is Drive -> DriveMark(mark, ink, exposed)
+                }
+            }
+        }
+    }
+}
+
+private val TimerRed = Color(0xFFE5483B)
+
+/** The small engraving on the disc that says what a press will do. */
+@Composable
+private fun DriveMark(drive: Drive, ink: Color, exposed: Boolean) {
+    Canvas(Modifier.size(22.dp)) {
+        val c = center
+        val u = size.minDimension
+        when (drive) {
+            Drive.Single -> Unit
+            Drive.Burst -> {
+                // Three frames stacked like a motor drive's film advance.
+                for (i in -1..1) drawCircle(ink, u * 0.07f, Offset(c.x + i * u * 0.24f, c.y))
+            }
+            Drive.Timer -> {
+                drawCircle(ink, u * 0.32f, c, style = Stroke(u * 0.07f))
+                drawLine(ink, c, Offset(c.x, c.y - u * 0.2f), u * 0.07f, StrokeCap.Round)
+                drawLine(ink, c, Offset(c.x + u * 0.14f, c.y), u * 0.07f, StrokeCap.Round)
+            }
+            Drive.Double -> {
+                // Two overlapping frames; the first fills in once it's exposed.
+                val left = Offset(c.x - u * 0.13f, c.y)
+                val right = Offset(c.x + u * 0.13f, c.y)
+                if (exposed) drawCircle(ink.copy(alpha = ink.alpha * 0.55f), u * 0.24f, left)
+                drawCircle(ink, u * 0.24f, left, style = Stroke(u * 0.065f))
+                drawCircle(ink, u * 0.24f, right, style = Stroke(u * 0.065f))
+            }
+        }
     }
 }
 
