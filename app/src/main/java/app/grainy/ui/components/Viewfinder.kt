@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -78,6 +79,7 @@ fun Viewfinder(
     blink: () -> Float,
     curtain: () -> Float,
     rotation: Float,
+    corner: Dp,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -136,7 +138,7 @@ fun Viewfinder(
         splash.animateTo(0f, tween(520, easing = FastOutSlowInEasing))
     }
 
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RoundedCornerShape(corner)
     Box(
         modifier
             .clip(shape)
@@ -144,6 +146,7 @@ fun Viewfinder(
             .border(1.dp, Hairline, shape),
     ) {
         AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+        FinderOverlay(stock.camera, Modifier.fillMaxSize())
 
         // Gestures + overlay drawing.
         Canvas(
@@ -171,7 +174,6 @@ fun Viewfinder(
                     }
                 },
         ) {
-            cornerMarks()
             focusAt?.let { reticle(it, focusAnim.value) }
             if (dateOn) {
                 drawIntoCanvas {
@@ -221,28 +223,6 @@ fun Viewfinder(
         // Shutter blink and lens-switch curtain.
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = maxOf(blink(), curtain()) }.background(Color.Black))
     }
-}
-
-private fun DrawScope.cornerMarks() {
-    val inset = 14.dp.toPx()
-    val arm = 16.dp.toPx()
-    val c = Cream.copy(alpha = 0.55f)
-    val sw = 1.4.dp.toPx()
-    val (w, h) = size.width to size.height
-    fun l(x: Float, y: Float, dx: Float, dy: Float) {
-        drawLine(c, Offset(x, y), Offset(x + dx * arm, y), sw, StrokeCap.Round)
-        drawLine(c, Offset(x, y), Offset(x, y + dy * arm), sw, StrokeCap.Round)
-    }
-    l(inset, inset + 30.dp.toPx(), 1f, 1f)
-    l(w - inset, inset + 30.dp.toPx(), -1f, 1f)
-    l(inset, h - inset - 30.dp.toPx(), 1f, -1f)
-    l(w - inset, h - inset - 30.dp.toPx(), -1f, -1f)
-    // Centre crosshair, barely there.
-    val cx = w / 2f
-    val cy = h / 2f
-    val k = 6.dp.toPx()
-    drawLine(Cream.copy(alpha = 0.3f), Offset(cx - k, cy), Offset(cx + k, cy), 1.dp.toPx())
-    drawLine(Cream.copy(alpha = 0.3f), Offset(cx, cy - k), Offset(cx, cy + k), 1.dp.toPx())
 }
 
 private fun DrawScope.reticle(at: Offset, t: Float) {

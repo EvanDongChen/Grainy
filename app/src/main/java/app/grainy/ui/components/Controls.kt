@@ -69,6 +69,9 @@ import app.grainy.ui.theme.Label
 import app.grainy.ui.theme.Mono
 import app.grainy.ui.theme.Muted
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.animation.animateColorAsState
 import kotlinx.coroutines.launch
 
 /** A photo that's just come out of the camera, or the newest one at launch. */
@@ -93,7 +96,7 @@ private fun rememberPressScale(interaction: MutableInteractionSource, pressed: F
  * and the ring becomes a turning amber arc while the frame develops.
  */
 @Composable
-fun ShutterButton(busy: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ShutterButton(busy: Boolean, disc: Color, ring: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val scale = rememberPressScale(interaction, 0.86f)
     val spin = remember { Animatable(0f) }
@@ -103,16 +106,18 @@ fun ShutterButton(busy: Boolean, onClick: () -> Unit, modifier: Modifier = Modif
             spin.animateTo(360f, infiniteRepeatable(tween(1100, easing = LinearEasing)))
         }
     }
-    val ring by animateFloatAsState(if (busy) 1f else 0f, tween(250), label = "ring")
+    val spinRing by animateFloatAsState(if (busy) 1f else 0f, tween(250), label = "ring")
+    val discColor by animateColorAsState(disc, tween(500), label = "disc")
+    val ringColor by animateColorAsState(ring, tween(500), label = "ringColor")
 
     Box(modifier.size(84.dp).pressable(interaction, !busy, onClick), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val stroke = 2.5.dp.toPx()
             val r = size.minDimension / 2f - stroke
-            drawCircle(Cream.copy(alpha = 1f - ring * 0.75f), r, style = Stroke(stroke))
-            if (ring > 0f) {
+            drawCircle(ringColor.copy(alpha = 1f - spinRing * 0.75f), r, style = Stroke(stroke))
+            if (spinRing > 0f) {
                 drawArc(
-                    Amber.copy(alpha = ring),
+                    Amber.copy(alpha = spinRing),
                     startAngle = spin.value - 90f, sweepAngle = 110f, useCenter = false,
                     topLeft = Offset(stroke, stroke),
                     size = androidx.compose.ui.geometry.Size(r * 2, r * 2),
@@ -125,7 +130,9 @@ fun ShutterButton(busy: Boolean, onClick: () -> Unit, modifier: Modifier = Modif
                 .size(66.dp)
                 .graphicsLayer { scaleX = scale; scaleY = scale }
                 .background(
-                    Brush.radialGradient(listOf(Color(0xFFFFFBF2), Cream, Color(0xFFD5CABA))),
+                    Brush.radialGradient(
+                        listOf(lerp(discColor, Color.White, 0.35f), discColor, lerp(discColor, Color.Black, 0.22f)),
+                    ),
                     CircleShape,
                 ),
         )
@@ -157,7 +164,7 @@ fun ShotThumbnail(shot: Shot?, rotation: Float, onClick: () -> Unit, modifier: M
             .size(54.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale; rotationZ = rotation }
             .clip(RoundedCornerShape(16.dp))
-            .background(Carbon)
+            .background(Glass)
             .border(1.dp, Hairline, RoundedCornerShape(16.dp))
             .pressable(interaction, shot != null, onClick),
         contentAlignment = Alignment.Center,
@@ -192,7 +199,7 @@ fun FlipButton(rotation: Float, onClick: () -> Unit, modifier: Modifier = Modifi
         modifier
             .size(54.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .background(Carbon, CircleShape)
+            .background(Glass, CircleShape)
             .border(1.dp, Hairline, CircleShape)
             .pressable(interaction) { turns += 1f; onClick() },
         contentAlignment = Alignment.Center,
@@ -200,6 +207,30 @@ fun FlipButton(rotation: Float, onClick: () -> Unit, modifier: Modifier = Modifi
         Icon(
             Icons.Rounded.Cached, "Switch camera", tint = Cream,
             modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = spin + rotation },
+        )
+    }
+}
+
+/** Smoked glass: dark enough to read on any body, clear enough to see the material. */
+private val Glass = Color.Black.copy(alpha = 0.3f)
+
+/** A round icon control for the top bar. */
+@Composable
+fun IconChip(icon: ImageVector, description: String, active: Boolean, rotation: Float, accent: Color, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val scale = rememberPressScale(interaction, 0.9f)
+    Box(
+        Modifier
+            .size(34.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .background(Glass, CircleShape)
+            .border(1.dp, if (active) accent.copy(alpha = 0.5f) else Hairline, CircleShape)
+            .pressable(interaction, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon, description, tint = if (active) accent else Cream.copy(alpha = 0.8f),
+            modifier = Modifier.size(17.dp).graphicsLayer { rotationZ = rotation },
         )
     }
 }
@@ -221,7 +252,7 @@ fun Chip(
         modifier
             .height(34.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else 0.35f }
-            .background(Carbon, RoundedCornerShape(50))
+            .background(Glass, RoundedCornerShape(50))
             .border(1.dp, if (active) Amber.copy(alpha = 0.45f) else Hairline, RoundedCornerShape(50))
             .pressable(interaction, enabled, onClick)
             .padding(horizontal = 12.dp),
