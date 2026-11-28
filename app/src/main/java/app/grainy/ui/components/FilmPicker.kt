@@ -19,6 +19,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -49,8 +57,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.grainy.film.FilmCategory
+import app.grainy.film.FilmFormat
 import app.grainy.film.FilmStock
 import app.grainy.film.FilmStocks
+import app.grainy.ui.theme.Amber
 import app.grainy.ui.theme.Cream
 import app.grainy.ui.theme.Label
 import app.grainy.ui.theme.Mono
@@ -87,6 +98,14 @@ fun FilmPicker(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modi
     }
 
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        CategoryTabs(
+            active = FilmStocks[selected].category,
+            onPick = { category ->
+                val first = FilmStocks.indexOfFirst { it.category == category }
+                if (first >= 0) scope.launch { state.animateScrollToItem(first) }
+            },
+        )
+        Spacer(Modifier.height(2.dp))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val side = (maxWidth - ItemWidth) / 2
             LazyRow(
@@ -153,9 +172,142 @@ fun FilmPicker(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modi
     }
 }
 
-/** A 35 mm cartridge: spool, ribbed caps, shaded cylinder body, printed band, film leader. */
+/**
+ * The film groups. The active tab follows the shelf as you swipe, and tapping
+ * one slides the shelf to the first film in it.
+ */
+@Composable
+private fun CategoryTabs(active: FilmCategory, onPick: (FilmCategory) -> Unit) {
+    val view = LocalView.current
+    Row(
+        Modifier.fillMaxWidth().height(24.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilmCategory.entries.forEach { category ->
+            val on = category == active
+            val alpha by animateFloatAsState(if (on) 1f else 0.4f, tween(260), label = "tab")
+            val bar by animateDpAsState(if (on) 14.dp else 0.dp, tween(320), label = "bar")
+            Column(
+                Modifier
+                    .clickable(remember { MutableInteractionSource() }, indication = null) {
+                        if (!on) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onPick(category)
+                    }
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(category.label, style = Label.copy(fontSize = 9.sp, letterSpacing = 1.5.sp, color = Cream.copy(alpha = alpha)))
+                Spacer(Modifier.height(3.dp))
+                Box(Modifier.width(bar).height(2.dp).background(Amber, RoundedCornerShape(1.dp)))
+            }
+        }
+    }
+}
+
+/** What the film comes in: a 35 mm cartridge, a 120 roll or an instant pack. */
 @Composable
 fun Canister(stock: FilmStock, modifier: Modifier = Modifier) {
+    when (stock.format) {
+        FilmFormat.Cartridge -> Cartridge(stock, modifier)
+        FilmFormat.Roll -> Roll(stock, modifier)
+        FilmFormat.Pack -> Pack(stock, modifier)
+    }
+}
+
+/** A 120 roll: backing paper wound on a spool between two dark flanges, the tail curling off. */
+@Composable
+private fun Roll(stock: FilmStock, modifier: Modifier) {
+    val measurer = rememberTextMeasurer()
+    val isoStyle = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 8.sp, color = stock.body)
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val rollW = w * 0.62f
+        val x0 = (w - rollW) / 2f
+        val flangeH = h * 0.06f
+        val top = h * 0.1f
+        val bottom = h * 0.9f
+        val flange = Brush.horizontalGradient(
+            listOf(Color(0xFF2A2724), Color(0xFF6B655D), Color(0xFF1C1A18)),
+            startX = x0 - 4f, endX = x0 + rollW + 4f,
+        )
+        // Paper tail peeling off to the right.
+        val tail = Path().apply {
+            moveTo(x0 + rollW - 2f, top + flangeH + 4f)
+            cubicTo(w * 0.98f, top + h * 0.12f, w, bottom - h * 0.3f, w * 0.9f, bottom - flangeH - 6f)
+            lineTo(x0 + rollW - 2f, bottom - flangeH - 6f)
+            close()
+        }
+        drawPath(tail, lerp(stock.body, Color.Black, 0.25f))
+        // Paper on the spool.
+        drawRect(stock.body, Offset(x0, top + flangeH), Size(rollW, bottom - top - flangeH * 2))
+        val bandTop = top + (bottom - top) * 0.42f
+        val bandH = (bottom - top) * 0.2f
+        drawRect(stock.band, Offset(x0, bandTop), Size(rollW, bandH))
+        val iso = measurer.measure(stock.iso.toString(), isoStyle)
+        drawText(iso, topLeft = Offset(x0 + (rollW - iso.size.width) / 2f, bandTop + (bandH - iso.size.height) / 2f))
+        // Flanges and the spool key.
+        drawRoundRect(flange, Offset(x0 - 4f, top), Size(rollW + 8f, flangeH), CornerRadius(2.dp.toPx()))
+        drawRoundRect(flange, Offset(x0 - 4f, bottom - flangeH), Size(rollW + 8f, flangeH), CornerRadius(2.dp.toPx()))
+        drawRect(Color(0xFF3A3632), Offset(w / 2f - rollW * 0.12f, top - h * 0.06f), Size(rollW * 0.24f, h * 0.06f))
+        // Cylinder shading.
+        drawRect(
+            Brush.horizontalGradient(
+                0f to Color.Black.copy(alpha = 0.4f), 0.3f to Color.Transparent,
+                0.4f to Color.White.copy(alpha = 0.22f), 0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.45f),
+                startX = x0, endX = x0 + rollW,
+            ),
+            Offset(x0, top + flangeH), Size(rollW, bottom - top - flangeH * 2),
+        )
+    }
+}
+
+/** An instant film pack: flat plastic cartridge, a print edge peeking out, the label stripe. */
+@Composable
+private fun Pack(stock: FilmStock, modifier: Modifier) {
+    val measurer = rememberTextMeasurer()
+    val isoStyle = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 8.sp, color = stock.band)
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val packW = w * 0.9f
+        val packH = packW * 1.05f
+        val x0 = (w - packW) / 2f
+        val y0 = (h - packH) / 2f + h * 0.04f
+        // A print half out of the slot.
+        drawRoundRect(
+            Color(0xFFF3EFE6), Offset(x0 + packW * 0.08f, y0 - h * 0.09f), Size(packW * 0.84f, h * 0.2f),
+            CornerRadius(2.dp.toPx()),
+        )
+        // Cartridge.
+        drawRoundRect(Color(0xFF1C1B1A), Offset(x0, y0), Size(packW, packH), CornerRadius(4.dp.toPx()))
+        // Dark slide window.
+        val win = packW * 0.72f
+        drawRoundRect(
+            Color(0xFF2C2A28), Offset(x0 + (packW - win) / 2f, y0 + packH * 0.1f), Size(win, win * 0.86f),
+            CornerRadius(2.dp.toPx()),
+        )
+        // Label stripe with the ISO.
+        val stripeTop = y0 + packH * 0.78f
+        val stripeH = packH * 0.14f
+        drawRect(stock.body, Offset(x0, stripeTop), Size(packW, stripeH))
+        val iso = measurer.measure(stock.iso.toString(), isoStyle)
+        drawText(iso, topLeft = Offset(x0 + (packW - iso.size.width) / 2f, stripeTop + (stripeH - iso.size.height) / 2f))
+        // Soft sheen.
+        drawRoundRect(
+            Brush.linearGradient(
+                listOf(Color.White.copy(alpha = 0.16f), Color.Transparent, Color.Black.copy(alpha = 0.3f)),
+                start = Offset(x0, y0), end = Offset(x0 + packW, y0 + packH),
+            ),
+            Offset(x0, y0), Size(packW, packH), CornerRadius(4.dp.toPx()),
+        )
+    }
+}
+
+/** A 35 mm cartridge: spool, ribbed caps, shaded cylinder body, printed band, film leader. */
+@Composable
+private fun Cartridge(stock: FilmStock, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
     val isoStyle = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 8.sp, color = stock.body)
     Canvas(modifier) {
