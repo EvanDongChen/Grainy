@@ -4,23 +4,27 @@ A film camera for Android. Pick a film stock, and the viewfinder becomes that fi
 
 ## Film stocks
 
-Each film comes loaded in its own camera. Switching film changes the screen's material, the viewfinder's shape and markings, and the shutter.
+25 films in six groups. Each film comes loaded in its own camera, so switching film changes the screen's material, the viewfinder's shape and markings, and the shutter. The tabs above the shelf jump between groups.
 
-| Stock | ISO | Character | Camera |
-|---|---|---|---|
-| Golden | 200 | Warm, soft, fine grain | Sunny 35 point-and-shoot |
-| Pacific | 160 | Pastel, cool, airy | Tide Mini pocket camera |
-| Noir | 400 | Black and white, punchy | Range M rangefinder (leather) |
-| Cine | 800 | Tungsten, red halation | Super 8 cine camera (brushed metal) |
-| Chroma | 50 | Slide film, vivid, crisp | Chroma SLR (leather) |
-| Instant | 600 | Faded and dreamy | Instant 600: square prints in a white border |
-| Throwaway | 400 | Disposable: green cast, leaks, grit | Snap & Go single-use, tiny finder |
+| Group | Films |
+|---|---|
+| Colour | Golden 200 (warm, soft), Pacific 160 (pastel, cool), Velour 400 (portrait, gentle skin), Verdant 400 (everyday, green, punchy), Saffron 100 (seventies reds), Harbour 800 (night, neon, heavy grain), Attic 200 (expired, magenta, faded) |
+| B&W | Noir 400 (punchy), Silver 100 (fine grain, smooth), Grit 3200 (pushed, crushed), Sepia 125 (toned print), Ghost 200 (infrared glow) |
+| Slide | Chroma 50 (vivid, crisp), Vista 64 (deep skies, warm reds), Cross 100 (cross-processed) |
+| Cine | Cine 800 (tungsten, red halation), Daylight 250 (teal and orange), Bypass 500 (bleach bypass) |
+| Instant | Instant 600 (faded, dreamy), Ash 640 (black-and-white instant), Sunburnt 600 (expired, orange). All print square in a white border. |
+| Toy | Throwaway 400 (disposable, leaks), Bloom 120 (square plastic medium format), Pinhole 100 (no lens, deep vignette), Redscale 50 (loaded backwards) |
 
 ## Shooting
 
-- Swipe the canister shelf to change film. The look cross-fades.
+- Swipe the shelf to change film, or tap a group. The look cross-fades.
 - Tap to focus, pinch to zoom, or tap the `.5 · 1 · 2` stops.
 - Press the shutter, or either volume key.
+- **Drive** (the slider above the shutter):
+  - **SINGLE**: one frame per press.
+  - **BURST**: hold the shutter and it keeps firing, up to 20 frames. The count shows on the shutter.
+  - **TIMER**: 3 or 10 seconds (tap TIMER again to switch). A big countdown fills the finder, the ring drains and it beeps. Press again to call it off.
+  - **DOUBLE**: the first frame stays over the viewfinder as a ghost. Line up the second and both are developed on one picture. Tap the caption to discard the first frame.
 - **DATE** burns the orange seven-segment date into the corner.
 - The thumbnail develops like an instant print. Tap it to open the photo.
 - **Tune** (sliders icon): strength, grain, fade and warmth for the loaded film, saved per film.
