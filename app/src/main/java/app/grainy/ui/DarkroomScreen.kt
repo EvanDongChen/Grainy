@@ -208,12 +208,15 @@ fun DarkroomScreen(uri: Uri, prefs: Prefs, tunings: Tunings, onClose: () -> Unit
                 val image = photo
                 if (image != null) {
                     val natural = image.width.toFloat() / image.height
-                    val imgAspect by animateFloatAsState(
+                    val imgAspectAnim by animateFloatAsState(
                         if (body.square) 1f else natural, spring(0.82f, Spring.StiffnessLow), label = "imgAspect",
                     )
-                    val frame by animateFloatAsState(
+                    val imgAspect = imgAspectAnim.coerceAtLeast(0.1f)
+                    val frameAnim by animateFloatAsState(
                         if (body.instant) 1f else 0f, spring(0.82f, Spring.StiffnessLow), label = "frame",
                     )
+                    // The spring overshoots; padding and alpha must stay in range.
+                    val frame = frameAnim.coerceIn(0f, 1f)
                     // Total print = image plus (animated) instant border.
                     val wRatio = 1f + 2 * InstantFrame.SIDE * frame
                     val hRatio = 1f / imgAspect + (InstantFrame.TOP + InstantFrame.BOTTOM) * frame

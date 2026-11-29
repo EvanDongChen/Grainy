@@ -185,10 +185,14 @@ fun CameraScreen(shutterEvents: SharedFlow<Unit>, prefs: Prefs, tunings: Tunings
 
     // The camera body morphs: finder shape, size, rim, colours.
     val bodySpring = spring<Float>(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow)
-    val aspect by animateFloatAsState(body.aspect, bodySpring, label = "aspect")
+    val aspectAnim by animateFloatAsState(body.aspect, bodySpring, label = "aspect")
+    val aspect = aspectAnim.coerceAtLeast(0.1f)
     val finderScale by animateFloatAsState(body.finderScale, bodySpring, label = "scale")
-    val corner by animateDpAsState(body.corner, spring(0.82f, Spring.StiffnessLow), label = "corner")
-    val bezel by animateDpAsState(body.bezel, spring(0.82f, Spring.StiffnessLow), label = "bezel")
+    // Springs overshoot; sizes and padding must never dip below zero or Compose throws.
+    val cornerAnim by animateDpAsState(body.corner, spring(0.82f, Spring.StiffnessLow), label = "corner")
+    val corner = cornerAnim.coerceAtLeast(0.dp)
+    val bezelAnim by animateDpAsState(body.bezel, spring(0.82f, Spring.StiffnessLow), label = "bezel")
+    val bezel = bezelAnim.coerceAtLeast(0.dp)
     val bodyColor by animateColorAsState(body.color, tween(600), label = "bodyColor")
     val accent by animateColorAsState(body.accent, tween(600), label = "accent")
 
